@@ -1360,7 +1360,7 @@ void TestRunnerCatalog::setupStepsKeysAndRunnerArgumentsAreReadAndABrokenStepLea
 }
 
 // Clancy's release zip leaves the third-party DLLs to its own launcher; the catalog fetches the same
-// pinned files into the package with each licence beside them, and names no add-on switch.
+// pinned files into the package with each licence beside them, and claims no add-on.
 void TestRunnerCatalog::clancyIsItsAuthorsGitHubPackageWithTheFilesItsLauncherFetches()
 {
     const RunnerCatalog c = RunnerCatalog::parse(RunnerCatalog::builtIn());
@@ -1385,10 +1385,11 @@ void TestRunnerCatalog::clancyIsItsAuthorsGitHubPackageWithTheFilesItsLauncherFe
     }
     for (const char* dll : {"bin/D3D12/D3D12Core.dll", "bin/D3D12/d3d12SDKLayers.dll", "bin/fsr/amd_fidelityfx_loader_dx12.dll",
                             "bin/fsr/amd_fidelityfx_upscaler_dx12.dll", "bin/fsr/amd_fidelityfx_framegeneration_dx12.dll", "bin/dlss/nvngx_dlss.dll",
-                            "bin/dlss/nvngx_dlssg.dll", "bin/xess/libxess_fg.dll", "bin/xess/libxell.dll"})
+                            "bin/dlss/nvngx_dlssg.dll", "bin/dlss/nvngx_dlssd.dll", "bin/xess/libxess_fg.dll", "bin/xess/libxell.dll",
+                            "bin/streamline/sl.interposer.dll", "bin/sdl/SDL3.dll"})
         QVERIFY2(places.contains(QString::fromLatin1(dll)), dll);
     // a licence beside every folder of third-party files
-    for (const char* folder : {"bin/D3D12/", "bin/fsr/", "bin/dlss/", "bin/xess/"}) {
+    for (const char* folder : {"bin/D3D12/", "bin/fsr/", "bin/dlss/", "bin/xess/", "bin/streamline/", "bin/sdl/"}) {
         QVERIFY2(std::any_of(places.cbegin(), places.cend(), [folder](const QString& to) {
                      return to.startsWith(QLatin1String(folder)) && to.contains(QLatin1String("icense"), Qt::CaseInsensitive);
                  }),
@@ -1404,8 +1405,15 @@ void TestRunnerCatalog::clancyIsItsAuthorsGitHubPackageWithTheFilesItsLauncherFe
         QVERIFY2(name.startsWith(QLatin1String("CLANCY_")), qPrintable(name));
         QVERIFY2(!set.contains(name), qPrintable(name));
     }
-    // its store answers own no add-on whatever the environment says: there is no switch to set
-    QVERIFY(!(set + clancy.clearEnvironment).join(QLatin1Char(' ')).contains(QLatin1String("OWNED")));
+    // its store holds an add-on owned only when CLANCY_OWNED (or a clancy.toml) lists it: cleared, and nothing sets it
+    QVERIFY(clancy.clearEnvironment.contains(QStringLiteral("CLANCY_OWNED")));
+    QVERIFY(!set.join(QLatin1Char(' ')).contains(QLatin1String("OWNED")));
+    for (const RunnerSpec::Option& o : clancy.options) {
+        for (const auto& [name, value] : o.environment)
+            QVERIFY2(!name.contains(QLatin1String("OWNED")), qPrintable(o.key));
+    }
+    for (const RunnerSpec::Setting& s : clancy.settings)
+        QVERIFY2(!s.variable.contains(QLatin1String("OWNED")), qPrintable(s.key));
     QCOMPARE(clancy.setup.size(), 1);
     QCOMPARE(clancy.setup.first().apply.args, (QStringList{QStringLiteral("nv-profile"), QStringLiteral("--mb"), QStringLiteral("2048")}));
     QCOMPARE(clancy.mods.pluginsInto, QStringLiteral("{installDir}/mods"));
@@ -1511,10 +1519,10 @@ void TestRunnerCatalog::vodkaIsItsAuthorsGitHubPackageWithTheFilesItsLauncherFet
                             "dlss-int8/dlssg_sm86/runtime/nvngx_dlssg.dll", "streamline/sl.interposer.dll", "streamline/sl.common.dll",
                             "streamline/sl.dlss_g.dll", "streamline/sl.reflex.dll", "streamline/sl.pcl.dll", "streamline/nvngx_dlssg.dll",
                             "mfg/MFGUnlocker.dll", "fsr/amd_fidelityfx_loader_dx12.dll", "fsr/amd_fidelityfx_upscaler_dx12.dll",
-                            "fsr/amd_fidelityfx_framegeneration_dx12.dll"})
+                            "fsr/amd_fidelityfx_framegeneration_dx12.dll", "xess/libxess.dll", "xess/libxess_fg.dll", "xess/libxell.dll"})
         QVERIFY2(places.contains(QString::fromLatin1(dll)), dll);
     // a licence beside every folder of third-party files, and SDL3's beside its DLL
-    for (const char* folder : {"D3D12/", "dlss/", "dlss-int8/", "streamline/", "mfg/", "fsr/", "sdl3-"}) {
+    for (const char* folder : {"D3D12/", "dlss/", "dlss-int8/", "streamline/", "mfg/", "fsr/", "xess/", "sdl3-"}) {
         QVERIFY2(std::any_of(places.cbegin(), places.cend(), [folder](const QString& to) {
                      return to.startsWith(QLatin1String(folder)) && to.contains(QLatin1String("icense"), Qt::CaseInsensitive);
                  }),
@@ -1530,7 +1538,7 @@ void TestRunnerCatalog::vodkaIsItsAuthorsGitHubPackageWithTheFilesItsLauncherFet
     }
     for (const RunnerSpec::Setting& s : vodka.settings)
         set << s.variable;
-    for (const char* name : {"LARP_CACHE_DIR", "LARP_DATA_DIR", "LARP_DLSS_PATH", "LARP_FSR_PATH", "LARP_STREAMLINE_DIR", "LARP_DLSS_INT8_DIR"})
+    for (const char* name : {"LARP_CACHE_DIR", "LARP_DATA_DIR", "LARP_DLSS_PATH", "LARP_FSR_PATH", "LARP_XESS_PATH", "LARP_STREAMLINE_DIR", "LARP_DLSS_INT8_DIR"})
         QVERIFY2(set.contains(QString::fromLatin1(name)), name);
     QVERIFY(!set.join(QLatin1Char(' ')).contains(QLatin1String("OWNED")));
     QVERIFY(vodka.clearEnvironment.contains(QStringLiteral("LARP_OWNED")));

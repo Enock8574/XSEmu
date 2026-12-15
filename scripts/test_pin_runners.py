@@ -938,7 +938,8 @@ class Clancy(unittest.TestCase):
 
 
 class Vodka(unittest.TestCase):
-    """The catalog's own VODKA pin: its zip keeps one name in every release, and its fetches are no pin."""
+    """The catalog's own VODKA pin: its zip keeps one name in every release, its fetches are no pin, and the
+    runtime list in its zip (fetchLists) holds the pin when a release changes it."""
 
     def setUp(self):
         self.catalog = runner_catalog.load()
@@ -980,6 +981,13 @@ class Vodka(unittest.TestCase):
             hashes = pin_runners.inner_hashes(archive, "vodka-win64.zip", "vodka.exe", ["vodka.exe", "shader-replace/a.dxil"])
         self.assertEqual(hashes, {"vodka.exe": hashlib.sha256(b"program").hexdigest(),
                                   "shader-replace/a.dxil": hashlib.sha256(b"shader").hexdigest()})
+
+    def test_it_moves_only_while_its_runtime_list_stays_the_same(self):
+        self.assertEqual(self.pin.fetch_lists, ("scripts/get-runtimes.ps1",))
+        same = dict(self.pin.inner_files, **{"vodka.exe": "ef" * 32})
+        self.assertEqual(pin_runners.changed_fetch_lists(self.pin, same), [])
+        changed = dict(same, **{"scripts/get-runtimes.ps1": "12" * 32})
+        self.assertEqual(pin_runners.changed_fetch_lists(self.pin, changed), ["scripts/get-runtimes.ps1"])
 
     def test_a_change_to_its_fetches_is_not_a_pin_change(self):
         after = copy.deepcopy(self.catalog)
@@ -1065,7 +1073,8 @@ class VodkaRdna(unittest.TestCase):
 
 class Jaxe(unittest.TestCase):
     """The catalog's own jaxe pin: on the community mirror, which publishes no digest and jaxe no
-    checksum file, so its own forge's zip is hashed as downloaded; the zip is named by its tag."""
+    checksum file, so its own forge's zip is hashed as downloaded; the zip is named by its tag. Its
+    GitHub mirror, where its own launcher looks for updates, is asked only when the forge fails."""
 
     def setUp(self):
         self.catalog = runner_catalog.load()
@@ -1083,9 +1092,9 @@ class Jaxe(unittest.TestCase):
         asked = []
         return pin_runners.with_download_digest(self.pin, release, lambda url, size: asked.append((url, size)) or "ab" * 32), asked
 
-    def test_its_pin_is_on_its_forge_with_no_mirror(self):
+    def test_its_pin_is_on_its_forge_with_the_github_mirror_its_launcher_updates_from(self):
         self.assertEqual((self.pin.forge, self.pin.repo), ("https://git.gtahub.st", "MrEikka/jaxe"))
-        self.assertEqual(self.pin.mirrors, ())
+        self.assertEqual(self.pin.mirrors, (("", "JaxeMaster/Jaxe"),))
         self.assertEqual(self.pin.asset, f"jaxe-{self.pin.tag}.zip")
         self.assertEqual(self.pin.executable, "bin/jaxe.exe")
 

@@ -511,8 +511,9 @@ void TestRunners::larpLaunchesAsItsRelease()
 
 // VODKA starts the way its author's launcher does (launcher/src-tauri/src/process/environment.rs): only its
 // own LARP_* variables, the fetched runtimes' folders named (XeSS's too), the budgets before "--" and
-// -skipToIIS after it by default. LARP_OWNED, which that launcher sets from two add-on switches of its own,
-// never reaches it.
+// -skipToIIS after it by default, and LARP_DLSS_INT8_FG=1 unless its switch is off, as that launcher sets it
+// with DLSS INT8 on RTX 20 and 30 since v0.8.0. LARP_OWNED, which that launcher sets from two add-on switches
+// of its own, never reaches it.
 void TestRunners::vodkaLaunchesAsItsAuthorsLauncher()
 {
     const RunnerSpec* v = Runners::find(QStringLiteral("vodka"));
@@ -534,6 +535,7 @@ void TestRunners::vodkaLaunchesAsItsAuthorsLauncher()
     const QProcessEnvironment defaults = v->processEnvironment(lockhart, {}, false);
     const QProcessEnvironment chosen = v->processEnvironment(lockhart, {{QStringLiteral("mfgUnlocker"), true}}, false,
                                                              {{QStringLiteral("dlssInt8"), QStringLiteral("auto-precision")}});
+    const QProcessEnvironment noInt8Fg = v->processEnvironment(lockhart, {{QStringLiteral("int8FrameGen"), false}}, false);
     qunsetenv("LARP_OWNED");
     qunsetenv("LARP_RT");
     qunsetenv("LARP_MFG_UNLOCKER");
@@ -548,14 +550,18 @@ void TestRunners::vodkaLaunchesAsItsAuthorsLauncher()
     const QStringList always{QStringLiteral("LARP_CACHE_DIR"),      QStringLiteral("LARP_DATA_DIR"), QStringLiteral("LARP_DLSS_INT8_DIR"),
                              QStringLiteral("LARP_DLSS_PATH"),      QStringLiteral("LARP_FSR_PATH"), QStringLiteral("LARP_MNK_BINDINGS"),
                              QStringLiteral("LARP_STREAMLINE_DIR"), QStringLiteral("LARP_XESS_PATH")};
-    QCOMPARE(larpNames(defaults), always);
+    QCOMPARE(larpNames(noInt8Fg), always);
+    QStringList byDefault = always + QStringList{QStringLiteral("LARP_DLSS_INT8_FG")};
+    byDefault.sort();
+    QCOMPARE(larpNames(defaults), byDefault);
+    QCOMPARE(defaults.value(QStringLiteral("LARP_DLSS_INT8_FG")), QStringLiteral("1"));
     const auto inInstall = [v](const QString& path) { return QDir::toNativeSeparators(QDir(v->installDir()).filePath(path)); };
     const auto native = [](QString value) { return QDir::toNativeSeparators(value.replace(QLatin1Char('\\'), QLatin1Char('/'))); };
     QCOMPARE(native(defaults.value(QStringLiteral("LARP_DLSS_PATH"))), inInstall(QStringLiteral("dlss")));
     QCOMPARE(native(defaults.value(QStringLiteral("LARP_STREAMLINE_DIR"))), inInstall(QStringLiteral("streamline")));
     QCOMPARE(native(defaults.value(QStringLiteral("LARP_XESS_PATH"))), inInstall(QStringLiteral("xess")));
     QCOMPARE(native(defaults.value(QStringLiteral("LARP_MNK_BINDINGS"))), QDir::toNativeSeparators(QDir(v->homeDir()).filePath(QStringLiteral("bindings.ini"))));
-    QStringList withChoices = always + QStringList{QStringLiteral("LARP_DLSS_INT8"), QStringLiteral("LARP_MFG_UNLOCKER")};
+    QStringList withChoices = byDefault + QStringList{QStringLiteral("LARP_DLSS_INT8"), QStringLiteral("LARP_MFG_UNLOCKER")};
     withChoices.sort();
     QCOMPARE(larpNames(chosen), withChoices);
     QCOMPARE(native(chosen.value(QStringLiteral("LARP_MFG_UNLOCKER"))), inInstall(QStringLiteral("mfg/MFGUnlocker.dll")));
@@ -588,6 +594,8 @@ void TestRunners::vodkaRdnaLaunchesAsItsAuthorsLauncherAndClaimsNoAddOn()
     const QProcessEnvironment defaults = v->processEnvironment(lockhart, {}, false);
     const QProcessEnvironment chosen = v->processEnvironment(lockhart, {{QStringLiteral("skipIntro"), false}, {QStringLiteral("weatherFix"), true}}, false,
                                                              {{QStringLiteral("antiLag"), QStringLiteral("on")}, {QStringLiteral("frameRate"), QStringLiteral("60")}});
+    const QProcessEnvironment rdna4 = v->processEnvironment(lockhart, {{QStringLiteral("rdna4MemoryTuning"), true}}, false,
+                                                            {{QStringLiteral("fsrVersion"), QStringLiteral("3.1")}});
     qunsetenv("LARP_OWNED");
     qunsetenv("LARP_SHADER_REPLACE");
     qunsetenv("LARP_BVH_FENCES");
@@ -615,6 +623,12 @@ void TestRunners::vodkaRdnaLaunchesAsItsAuthorsLauncherAndClaimsNoAddOn()
     withChoices.sort();
     QCOMPARE(larpNames(chosen), withChoices);
     QCOMPARE(chosen.value(QStringLiteral("LARP_ANTI_LAG")), QStringLiteral("on"));
+    // its launcher's RX 9000 memory tuning and FSR version, off and Auto unless chosen
+    for (const char* name : {"LARP_SMART_TRIM", "LARP_VIEW_RESIDENCY", "LARP_FSR_VERSION"})
+        QVERIFY2(!defaults.contains(QString::fromLatin1(name)), name);
+    QCOMPARE(rdna4.value(QStringLiteral("LARP_SMART_TRIM")), QStringLiteral("1"));
+    QCOMPARE(rdna4.value(QStringLiteral("LARP_VIEW_RESIDENCY")), QStringLiteral("1"));
+    QCOMPARE(rdna4.value(QStringLiteral("LARP_FSR_VERSION")), QStringLiteral("3.1"));
     for (const char* name : {"LARP_OWNED", "LARP_SHADER_REPLACE", "LARP_BVH_FENCES"})
         QVERIFY2(v->clearEnvironment.contains(QString::fromLatin1(name)), name);
     for (const RunnerSpec::Option& o : v->options) {
@@ -627,7 +641,7 @@ void TestRunners::vodkaRdnaLaunchesAsItsAuthorsLauncherAndClaimsNoAddOn()
 
 // jaxe starts the way its author's jaxe.ps1 does (Start-Game, Get-Launch): only its own JAXE_* variables,
 // the shader, thread-priority, memory, present and submission options that launcher passes on every card, Anti-Lag 2,
-// 16x texture filtering and the rain fix on, the
+// the rain fix and no heat haze on, 16x texture filtering off (its default since v2026.12.18.8), the
 // budgets before "--" and -skipToIIS after it by default. Its store claims two paid add-ons unless JAXE_OWNED_ADDONS=0, which that launcher leaves
 // unset by default: here it is always 0, even when the launcher's own environment says otherwise.
 void TestRunners::jaxeLaunchesAsItsAuthorsLauncherAndClaimsNoAddOn()
@@ -667,8 +681,8 @@ void TestRunners::jaxeLaunchesAsItsAuthorsLauncherAndClaimsNoAddOn()
                              QStringLiteral("JAXE_FSR_PATH"),       QStringLiteral("JAXE_MEMORY_ORPHANS"), QStringLiteral("JAXE_OWNED_ADDONS"),
                              QStringLiteral("JAXE_PRESENT_CAP"),    QStringLiteral("JAXE_SEND_AS_PREPARED"), QStringLiteral("JAXE_SHADER_OPT"),
                              QStringLiteral("JAXE_SUBMIT_AHEAD"),   QStringLiteral("JAXE_TITLE_PRIO_CLAMP"), QStringLiteral("JAXE_XESS_PATH")};
-    QStringList withDefaults = always + QStringList{QStringLiteral("JAXE_ANISOTROPY"), QStringLiteral("JAXE_ANISOTROPY_ALL"), QStringLiteral("JAXE_ANTILAG2"),
-                                                    QStringLiteral("JAXE_PIPELINE_SMOOTH"), QStringLiteral("JAXE_RAIN_FIX")};
+    QStringList withDefaults = always + QStringList{QStringLiteral("JAXE_ANTILAG2"), QStringLiteral("JAXE_HEAT_HAZE"), QStringLiteral("JAXE_PIPELINE_SMOOTH"),
+                                                    QStringLiteral("JAXE_RAIN_FIX")};
     withDefaults.sort();
     QCOMPARE(jaxeNames(defaults), withDefaults);
     QCOMPARE(defaults.value(QStringLiteral("JAXE_OWNED_ADDONS")), QStringLiteral("0"));
@@ -680,17 +694,16 @@ void TestRunners::jaxeLaunchesAsItsAuthorsLauncherAndClaimsNoAddOn()
     QCOMPARE(defaults.value(QStringLiteral("JAXE_PRESENT_CAP")), QStringLiteral("1"));
     for (const char* name : {"JAXE_SUBMIT_AHEAD", "JAXE_SEND_AS_PREPARED", "JAXE_FOLD_SENDS", "JAXE_ASYNC_RESIDENT"})
         QVERIFY2(defaults.value(QString::fromLatin1(name)) == QLatin1String("1"), name);
-    QCOMPARE(defaults.value(QStringLiteral("JAXE_ANISOTROPY")), QStringLiteral("16"));
-    QCOMPARE(defaults.value(QStringLiteral("JAXE_ANISOTROPY_ALL")), QStringLiteral("1"));
+    QVERIFY(!defaults.contains(QStringLiteral("JAXE_ANISOTROPY")));
+    QCOMPARE(defaults.value(QStringLiteral("JAXE_HEAT_HAZE")), QStringLiteral("0"));
     QCOMPARE(defaults.value(QStringLiteral("JAXE_RAIN_FIX")), QStringLiteral("1"));
     QVERIFY(!defaults.contains(QStringLiteral("JAXE_WEATHER_FIX")));
     const auto inInstall = [j](const QString& path) { return QDir::toNativeSeparators(QDir(j->installDir()).filePath(path)); };
     const auto native = [](QString value) { return QDir::toNativeSeparators(value.replace(QLatin1Char('\\'), QLatin1Char('/'))); };
     QCOMPARE(native(defaults.value(QStringLiteral("JAXE_XESS_PATH"))), inInstall(QStringLiteral("bin/xess")));
     QCOMPARE(native(defaults.value(QStringLiteral("JAXE_DATA_DIR"))), QDir::toNativeSeparators(QDir(j->homeDir()).filePath(QStringLiteral("data"))));
-    QStringList withChoices = always + QStringList{QStringLiteral("JAXE_ANISOTROPY"), QStringLiteral("JAXE_ANISOTROPY_ALL"), QStringLiteral("JAXE_ANTILAG2"),
-                                                   QStringLiteral("JAXE_EVEN_PACING"), QStringLiteral("JAXE_FRAME_GENERATION"),
-                                                   QStringLiteral("JAXE_FRAME_GENERATOR"), QStringLiteral("JAXE_RAIN_FIX"), QStringLiteral("JAXE_UPSCALER")};
+    QStringList withChoices = always + QStringList{QStringLiteral("JAXE_ANTILAG2"), QStringLiteral("JAXE_EVEN_PACING"), QStringLiteral("JAXE_FRAME_GENERATION"),
+                                                   QStringLiteral("JAXE_FRAME_GENERATOR"), QStringLiteral("JAXE_HEAT_HAZE"), QStringLiteral("JAXE_RAIN_FIX"), QStringLiteral("JAXE_UPSCALER")};
     withChoices.sort();
     QCOMPARE(jaxeNames(chosen), withChoices);
     QCOMPARE(chosen.value(QStringLiteral("JAXE_FRAME_GENERATOR")), QStringLiteral("fsr"));
